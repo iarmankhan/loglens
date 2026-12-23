@@ -3,6 +3,7 @@ namespace loglens
 @derive(Copy)
 priv struct Options {
     jsonl: bool = false,
+    ci: bool = false,
     strip_time: bool = false,
     lines: bool = false,
 }
@@ -69,7 +70,15 @@ priv fn time_end(line: str) -> u64 {
 
 priv fn add(line: str, opt: Options, mut groups: Groups) {
     groups.line += 1
-    let start = if opt.strip_time { time_end(line) } else { 0u64 }
+    if opt.ci {
+        record(clean_ci(line), opt, mut groups)
+    } else {
+        record(line, opt, mut groups)
+    }
+}
+
+priv fn record(line: str, opt: Options, mut groups: Groups) {
+    let start = if opt.strip_time && !opt.ci { time_end(line) } else { 0u64 }
     let text = line[start..]
     let indented = text.starts_with(" ") || text.starts_with("\t")
     if !opt.lines && groups.first > 0 && (indented || groups.traceback) {
@@ -115,10 +124,11 @@ priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
     for arg in std.os.args() {
         match arg {
             "--lines" => opt.lines = true,
+            "--ci" => opt.ci = true,
             "--strip-time" => opt.strip_time = true,
             "--jsonl" => opt.jsonl = true,
             "--help" => {
-                std.sys.Stdio.write_out("Usage: loglens [--strip-time] [--lines] [--jsonl] < log\n  --strip-time   remove leading UTC ISO or Apache timestamps\n  --lines        group individual lines instead of multiline records\n  --jsonl        emit message, count and first_line as JSON Lines\n")?
+                std.sys.Stdio.write_out("Usage: loglens [--ci] [--strip-time] [--lines] [--jsonl] < log\n  --ci           normalize timestamps, colors and GitHub checkout paths\n  --strip-time   remove leading UTC ISO or Apache timestamps\n  --lines        group individual lines instead of multiline records\n  --jsonl        emit message, count and first_line as JSON Lines\n")?
                 return 0
             },
             _ => {

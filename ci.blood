@@ -1,0 +1,71 @@
+namespace loglens
+
+// Only strip complete ANSI SGR sequences. A malformed escape must never
+// consume the rest of a diagnostic.
+priv fn sgr_end(line: str, pos: u64) -> u64 {
+    if !line[pos..].starts_with("\x1b[") { return pos }
+    let i = pos + 2
+    while i < line.len() {
+        let c = line.byte(i)
+        if c == 'm' { return i + 1 }
+        if !digit(c) && c != ';' && c != ':' { break }
+        i += 1
+    }
+    pos
+}
+
+// A standard hosted checkout has the same repository name twice.
+// Leave unrelated absolute paths, nested paths and URLs untouched.
+priv fn checkout_end(line: str, pos: u64) -> u64 {
+    if pos > 0 {
+        match line.byte(pos - 1) {
+            32 | 9 | 34 | 39 | 40 | 61 | 91 | 58 => {},
+            _ => { return pos },
+        }
+    }
+    let tail = line[pos..]
+    if tail.starts_with("/github/workspace/") { return pos + "/github/workspace/".len() }
+    let prefix = if tail.starts_with("/home/runner/work/") { "/home/runner/work/" }
+        else if tail.starts_with("/Users/runner/work/") { "/Users/runner/work/" }
+        else { return pos }
+    let start = pos + prefix.len()
+    let i = start
+    while i < line.len() && line.byte(i) != '/' {
+        if line.byte(i) <= 32 || i - start >= 100 { return pos }
+        i += 1
+    }
+    if i == start || i == line.len() { return pos }
+    let name = line[start..i + 1]
+    if line[i + 1..].starts_with(name) { i + 1 + name.len() } else { pos }
+}
+
+priv fn strip_parts(line: str, colors: bool) -> str {
+    let out = ""
+    let start: u64 = 0
+    let i = start
+    while i < line.len() {
+        let end = match line.byte(i) {
+            27 => if colors { sgr_end(line, i) } else { i },
+            '/' => if colors { i } else { checkout_end(line, i) },
+            _ => i,
+        }
+        if end > i {
+            out.push(line[start..i])
+            start = end
+            i = end
+        } else { i += 1 }
+    }
+    out.push(line[start..])
+    out
+}
+
+priv fn clean_ci(line: str) -> str {
+    // Drop a UTF-8 byte order mark before matching a timestamp.
+    let start = if line.starts_with("\u{feff}") { 3u64 } else { 0u64 }
+    let plain = strip_parts(line[start..], true)
+    let out = strip_parts(plain, false)
+    let from = time_end(out)
+    let stop = out.len()
+    while stop > from && (out.byte(stop - 1) == 32 || out.byte(stop - 1) == 9) { stop -= 1 }
+    out[from..stop].clone()
+}
