@@ -31,6 +31,18 @@ grep -F "  $name.tar.gz" SHA256SUMS | shasum -a 256 -c - &&
 
 Add `$HOME/.local/bin` to your PATH. To build from source with [Blood](https://blood-lang.org/) 0.0.19, run `blood build --release -o loglens` from the checkout.
 
+## Coding agent skill
+
+Install the CLI first. Then run this in the project where you want the [Loglens skill](skills/loglens/SKILL.md) and select your agent.
+
+```sh
+npx skills add iarmankhan/loglens --skill loglens
+```
+
+Start a fresh session with project skills enabled. Ask your agent to investigate a noisy build log or failing test. The skill guides it to read a compact report first, check relevant original lines and preserve the test exit status. Skill selection depends on the agent and workspace trust. In Codex, mention `$loglens` to request it explicitly.
+
+In the [reproducible Codex demo](examples/noisy-ci), Codex selected Loglens, found a missing environment variable at line 802 and fixed the test setup. The synthetic log went from 19,818 to 42 o200k tokens. This measures the log and report alone. Codex also inspected three original lines.
+
 ## Send a bounded report to an agent
 
 Keep the original log and preserve the command's exit status.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Loglens"
+  short_description: "Condense noisy logs before debugging failures"
+  default_prompt: "Use $loglens to diagnose this failed run and verify the cause."
