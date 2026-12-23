@@ -1,0 +1,97 @@
+namespace loglens
+
+// Rank on the whole group, so an indented error or exception at the
+// end of a traceback counts. Only fold ASCII words for this heuristic.
+priv fn diagnostic(message: str) -> bool {
+    let word = ""
+    for i in 0..message.len() + 1 {
+        let c = if i < message.len() { message.byte(i) } else { 0u8 }
+        if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') {
+            if word.len() < 64 {
+                let lower = if c <= 'Z' { c + 32 } else { c }
+                std.text.push_char(mut word, std.text.Char(lower.to_u32()))
+            }
+        } else if !word.is_empty() {
+            if word.ends_with("error") || word.ends_with("exception") ||
+                word == "fail" || word == "failed" || word == "failure" ||
+                word == "fatal" || word == "panic" || word == "traceback" {
+                return true
+            }
+            word = ""
+        }
+    }
+    false
+}
+
+@derive(Copy)
+priv struct Candidate {
+    index: u64,
+    priority: u64,
+    latest: u64,
+    size: u64,
+}
+
+priv fn emit(entry: Entry, opt: Options, mut out: std.bytes.Bytes) {
+    if opt.jsonl {
+        out.push_str(std.json.encode(entry))
+    } else {
+        if opt.number || opt.limit > 0 {
+            out.push_str("[L")
+            out.push_u64(entry.first_line)
+            out.push_str("] ")
+        }
+        if entry.count > 1 {
+            out.push_u64(entry.count)
+            out.push_str("x ")
+        }
+        out.push_str(entry.message)
+    }
+    out.push_byte(10)
+}
+
+priv fn marker(omitted: u64, jsonl: bool) -> str {
+    if jsonl { "{\"omitted_groups\":${omitted}}\n" }
+    else { "[omitted groups: ${omitted}]\n" }
+}
+
+priv fn budget(groups: Groups, opt: Options, mut out: std.bytes.Bytes) {
+    let candidates: Vec<Candidate> = []
+    let keep: Vec<bool> = []
+    let first_error = true
+    let total: u64 = 0
+    let encoded = std.bytes.Bytes.new()
+    for i in 0..groups.entries.len() {
+        let entry = groups.entries[i]
+        let error = diagnostic(entry.message)
+        let priority = if error && first_error { 0u64 }
+            else if groups.latest[i] == groups.last_start { 1u64 }
+            else if error { 2u64 }
+            else { 3u64 }
+        if error { first_error = false }
+        encoded.clear()
+        emit(entry, opt, mut encoded)
+        total += encoded.len()
+        candidates.push(Candidate { index: i, priority, latest: groups.latest[i], size: encoded.len() })
+        keep.push(false)
+    }
+    let omitted = groups.entries.len()
+    if total > opt.limit {
+        candidates.sort_by { (a: Candidate, b: Candidate) -> Ordering =>
+            if a.priority == b.priority { b.latest.cmp(a.latest) }
+            else { a.priority.cmp(b.priority) }
+        }
+        let remaining = opt.limit
+        for candidate in candidates {
+            // Reserve enough space for the actual footer, including its LF.
+            if candidate.size + marker(omitted - 1, opt.jsonl).len() <= remaining {
+                keep[candidate.index] = true
+                remaining = remaining - candidate.size
+                omitted -= 1
+            }
+        }
+    } else { omitted = 0 }
+    for i in 0..groups.entries.len() {
+        if omitted == 0 || keep[i] { emit(groups.entries[i], opt, mut out) }
+    }
+    if omitted > 0 { out.push_str(marker(omitted, opt.jsonl)) }
+}

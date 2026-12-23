@@ -3,6 +3,8 @@ namespace loglens
 @derive(Copy)
 priv struct Options {
     jsonl: bool = false,
+    number: bool = false,
+    limit: u64 = 0,
     ci: bool = false,
     strip_time: bool = false,
     lines: bool = false,
@@ -18,6 +20,8 @@ priv struct Entry {
 priv struct Groups {
     index: Map<str, u64> = Map.new<str, u64>(),
     entries: Vec<Entry> = [],
+    latest: Vec<u64> = [],
+    last_start: u64 = 0,
     current: str = "",
     first: u64 = 0,
     line: u64 = 0,
@@ -26,9 +30,14 @@ priv struct Groups {
 
 priv fn finish(mut groups: Groups) {
     if groups.first == 0 { return }
+    groups.last_start = groups.first
     match groups.index.lookup(groups.current) {
-        .Some(i) => groups.entries[i].count += 1,
+        .Some(i) => {
+            groups.entries[i].count += 1
+            groups.latest[i] = groups.first
+        },
         .None => {
+            groups.latest.push(groups.first)
             groups.index.insert(groups.current.clone(), groups.entries.len())
             groups.entries.push(Entry { message: groups.current.clone(), count: 1, first_line: groups.first })
         },
@@ -121,14 +130,36 @@ priv fn read(opt: Options, mut groups: Groups) needs { std.sys.Stdio } fails { s
 
 priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let opt = Options {}
-    for arg in std.os.args() {
+    let args = std.os.args()
+    let pos: u64 = 0
+    while pos < args.len() {
+        let arg = args[pos]
+        pos += 1
         match arg {
+            "--max-bytes" => {
+                if pos < args.len() {
+                    opt.limit = try { std.num.parse_u64(args[pos])? } catch {
+                        std.Malformed { .. } => 0u64,
+                        std.Overflow { .. } => 0u64,
+                    }
+                    pos += 1
+                } else { opt.limit = 0 }
+                if opt.limit < 64 {
+                    std.sys.Stdio.eprintln("loglens: --max-bytes requires an integer of at least 64")
+                    return 2
+                }
+            },
+            "--number" => opt.number = true,
+            "--version" => {
+                std.sys.Stdio.write_out("loglens 0.1.0\n")?
+                return 0
+            },
             "--lines" => opt.lines = true,
             "--ci" => opt.ci = true,
             "--strip-time" => opt.strip_time = true,
             "--jsonl" => opt.jsonl = true,
-            "--help" => {
-                std.sys.Stdio.write_out("Usage: loglens [--ci] [--strip-time] [--lines] [--jsonl] < log\n  --ci           normalize timestamps, colors and GitHub checkout paths\n  --strip-time   remove leading UTC ISO or Apache timestamps\n  --lines        group individual lines instead of multiline records\n  --jsonl        emit message, count and first_line as JSON Lines\n")?
+            "-h" | "--help" => {
+                std.sys.Stdio.write_out("Usage: loglens [options] < log\n  --max-bytes N  keep whole groups within N bytes (minimum 64), favor errors and recent context\n  --number       include first input line in text output (automatic with --max-bytes)\n  --ci           normalize timestamps, colors and GitHub checkout paths\n  --strip-time   remove leading UTC ISO or Apache timestamps\n  --lines        group individual lines instead of multiline records\n  --jsonl        emit message, count and first_line as JSON Lines\n  --version      print version\n")?
                 return 0
             },
             _ => {
@@ -140,17 +171,13 @@ priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
     let groups = Groups {}
     read(opt, mut groups)?
     let out = std.bytes.Bytes.new()
+    if opt.limit > 0 {
+        budget(groups, opt, mut out)
+        std.sys.Stdio.write_out(out)?
+        return 0
+    }
     for entry in groups.entries {
-        if opt.jsonl {
-            out.push_str(std.json.encode(entry))
-        } else {
-            if entry.count > 1 {
-                out.push_u64(entry.count)
-                out.push_str("x ")
-            }
-            out.push_str(entry.message)
-        }
-        out.push_byte(10)
+        emit(entry, opt, mut out)
         if out.len() >= 65536 {
             std.sys.Stdio.write_out(out)?
             out.clear()
