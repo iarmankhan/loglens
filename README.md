@@ -1,12 +1,57 @@
 # Loglens
 
-Group repeated log messages across a whole run, keeping their first-seen order and stack frames. Written in [Blood](https://blood-lang.org/). Reads UTF-8 from stdin and writes a summary when the stream closes.
+Turn a noisy build log into a smaller report for your terminal or coding agent. Loglens reads UTF-8 from stdin, groups matching records across the whole run and keeps distinct stack traces. Everything runs locally.
 
 ```sh
-blood build --release -o loglens
-npm test 2>&1 | ./loglens
-./loglens --strip-time --jsonl < server.log
+loglens --ci --max-bytes 8192 < build.log
+loglens --strip-time --jsonl < server.log
 ```
+
+## Install
+
+[Download v0.1.0](https://github.com/iarmankhan/loglens/releases/tag/v0.1.0) for Apple silicon (macOS 15+) or Linux x86-64/arm64 (built on Ubuntu 24.04 with glibc). macOS builds are ad hoc signed, without notarization. With the GitHub CLI installed, this example uses Apple silicon. Substitute `linux-x86_64` or `linux-arm64` on Linux.
+
+```sh
+target=macos-arm64
+name="loglens-0.1.0-$target"
+gh release download v0.1.0 -R iarmankhan/loglens -p "$name.tar.gz" -p SHA256SUMS
+grep -F "  $name.tar.gz" SHA256SUMS | shasum -a 256 -c - &&
+  tar -xzf "$name.tar.gz" &&
+  mkdir -p "$HOME/.local/bin" &&
+  install -m 755 "$name/loglens" "$HOME/.local/bin/loglens"
+```
+
+Add `$HOME/.local/bin` to your PATH. To build from source with [Blood](https://blood-lang.org/) 0.0.19, run `blood build --release -o loglens` from the checkout.
+
+## Send a bounded report to an agent
+
+Keep the original log and preserve the command's exit status.
+
+```sh
+(
+  status=0
+  npm test > build.log 2>&1 || status=$?
+  loglens --ci --max-bytes 8192 < build.log > context.txt || exit 1
+  exit "$status"
+)
+```
+
+With a cap of 67 bytes, a repeated readiness check, a stack trace and two other groups can produce
+
+```text
+[L1] 2x ready
+[L3] Error: timeout
+    at x:12
+[omitted groups: 2]
+```
+
+- `--max-bytes N` limits the entire output, including line labels, newlines and the omission footer. Minimum 64 bytes. This is a byte budget, independent of tokenizer.
+- Priority goes to the first diagnostic, then the last observed record, then remaining diagnostics and other context in order of most recent occurrence. The heuristic looks for English words such as `error`, `TypeError`, `failed`, `panic` and `traceback`. Selected groups print in first-seen order.
+- A group that won't fit is skipped whole. The report can contain only the omission footer. In JSON Lines mode the final object is `{"omitted_groups":2}` when groups were skipped. With no cap, every distinct group is kept.
+- `--number` adds the first source line to uncapped text. Bounded text includes it automatically. Use the full log for additional context. For a diagnostic at line 175, try `sed -n '165,185p' build.log`.
+- Treat logs as untrusted input. Review for secrets before sharing. Neither normalization nor ranking redacts secrets or guarantees inclusion of the cause.
+
+## Default output
 
 For example, piping this input through `./loglens`
 
@@ -38,9 +83,9 @@ Error: timeout
 
 Inspired by [Logsieve v4](https://github.com/iarmankhan/logsieve/tree/d8e1cae5ebdb39423173e9ce1232fbced42ecca1), `--ci` removes supported timestamps, leading byte order marks, complete ANSI SGR color/style sequences, trailing spaces and tabs, and common GitHub checkout prefixes before grouping. It recognizes `/home/runner/work/NAME/NAME/`, `/Users/runner/work/NAME/NAME/` and `/github/workspace/` at token boundaries.
 
-A diagnostic like `/Users/runner/work/site/site/src/header.ts:14:2` becomes `src/header.ts:14:2`. This can merge messages from different repositories. Use one job per invocation and keep the raw log. The cleaner does not remove every terminal control sequence. Logsieve can select context within a budget. Loglens retains every distinct normalized group and has no output budget.
+A diagnostic like `/Users/runner/work/site/site/src/header.ts:14:2` becomes `src/header.ts:14:2`. This can merge messages from different repositories. Use one job per invocation and keep the raw log. The cleaner does not remove every terminal control sequence.
 
-On [one failed macOS build](https://github.com/iarmankhan/sweep/actions/runs/51299618931/job/158471041120), the raw job log used 7,191 o200k_base tokens. Loglens used 3,132 with `--strip-time` and 2,831 with `--ci`. Both retained the compiler location `directory.c:17:60` and missing symbol `O_NOFOLLOW`. These counts use tiktoken 0.14.0 on the unmodified GitHub job log and text output. This single example does not measure debugging accuracy.
+On [one failed macOS build](https://github.com/iarmankhan/sweep/actions/runs/51299618931/job/158471041120), the raw job log used 7,191 o200k_base tokens. Loglens used 3,132 with `--strip-time` and 2,831 with `--ci`. Adding `--max-bytes 512` to `--ci` yielded 505 bytes (121 tokens), explicitly omitting 125 groups. All three summaries retained the compiler location `directory.c:17:60` and missing symbol `O_NOFOLLOW`. These counts use tiktoken 0.14.0 on the unmodified GitHub job log and text output. This single example does not measure debugging accuracy.
 
 ## Grouping rules
 
@@ -57,22 +102,22 @@ Compared with sending the original log as plain text, the [2,000-line Loghub Apa
 
 | Input | Records → groups | cl100k tokens saved | o200k tokens saved | Median time |
 |---|---:|---:|---:|---:|
-| Apache | 2,000 → 1,461 | 25.3% | 25.6% | 1.404 ms |
-| Apache with `--strip-time` | 2,000 → 886 | 74.0% | 75.0% | 1.354 ms |
-| Synthetic test retries | 5,500 → 550 | 94.7% | 94.7% | 1.976 ms |
-| Synthetic CI exact | 600 → 600 | 0% | 0% | 0.782 ms |
-| Synthetic CI with `--ci` | 600 → 60 | 96.2% | 96.4% | 0.781 ms |
-| Synthetic unique messages | 10,000 → 10,000 | 0% | 0% | 3.866 ms |
+| Apache | 2,000 → 1,461 | 25.3% | 25.6% | 1.547 ms |
+| Apache with `--strip-time` | 2,000 → 886 | 74.0% | 75.0% | 1.521 ms |
+| Synthetic test retries | 5,500 → 550 | 94.7% | 94.7% | 2.327 ms |
+| Synthetic CI exact | 600 → 600 | 0% | 0% | 0.894 ms |
+| Synthetic CI with `--ci` | 600 → 60 | 96.2% | 96.4% | 0.892 ms |
+| Synthetic unique messages | 10,000 → 10,000 | 0% | 0% | 4.144 ms |
 
 [Raw timings](benchmarks/linux.csv) and [token counts](benchmarks/linux.txt) were measured on Linux x86-64, Intel Core i9-9900K, Blood 0.0.19. Each row includes 31 fresh processes after one warm-up, with piped input and captured output. Tokenization runs outside the timing loop. Counts are for log text alone. They do not measure whether an agent can resolve an error.
 
-The retry workload has 50 distinct stack traces and 500 unique failures. The benchmark checks each group's message, count, first line and order against the original records before timing, then compares every timed output byte for byte. The synthetic CI workload repeats 60 diagnostics ten times each with different timestamps and checkout roots. Its savings include removed metadata and deduplication. All six workloads run in CI.
+The retry workload has 50 distinct stack traces and 500 unique failures. For the six uncapped workloads the benchmark checks each group's message, count, first line and order against the original records before timing, then compares every timed output byte for byte. The synthetic CI workload repeats 60 diagnostics ten times each with different timestamps and checkout roots. Its savings include removed metadata and deduplication. A seventh synthetic workload exercises a 96-byte cap. It verifies the complete diagnostic, exit line, source labels and omission count, taking 2.189 ms for 1,003 records. This deliberately discards 1,001 distinct groups. All seven workloads run in CI.
 
 ## Reproduce
 
 ```sh
 blood check && blood lint && blood test
-blood build --release -o loglens
+BLOOD_CPU=generic blood build --release -o loglens
 python3 verify.py
 python3 -m venv .venv
 .venv/bin/pip install tiktoken==0.14.0

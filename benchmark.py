@@ -53,7 +53,19 @@ def workloads():
     yield "All unique", ("\n".join(unique) + "\n").encode(), [], unique
 
 
+    # A single diagnostic buried among unique lines has a known 96-byte selection.
+    records = ["preparing " + "x" * 100]
+    records.append("Error: timeout\n    at suite.ts:7")
+    records.extend(f"compile module #{i} " + "x" * 100 for i in range(1000))
+    records.append("exit 1")
+    yield "Bounded CI", ("\n".join(records) + "\n").encode(), ["--ci", "--max-bytes", "96"], records
+
+
 def verify(data, opts, records):
+    if "--max-bytes" in opts:
+        expected = b"[L2] Error: timeout\n    at suite.ts:7\n[L1004] exit 1\n[omitted groups: 1001]\n"
+        assert len(expected) <= 96
+        return expected, 2
     expected = {}
     line = 1
     for message in records:

@@ -1,18 +1,21 @@
-Apache exact: 2000 -> 1461 groups, 171239 -> 124372 bytes, median 1.404 ms
+Apache exact: 2000 -> 1461 groups, 171239 -> 124372 bytes, median 1.547 ms
   cl100k_base: 65360 -> 48847 tokens (-25.3%)
   o200k_base: 64500 -> 47987 tokens (-25.6%)
-Apache stripped: 2000 -> 886 groups, 171239 -> 52319 bytes, median 1.354 ms
+Apache stripped: 2000 -> 886 groups, 171239 -> 52319 bytes, median 1.521 ms
   cl100k_base: 65360 -> 16981 tokens (-74.0%)
   o200k_base: 64500 -> 16122 tokens (-75.0%)
-Test retries: 5500 -> 550 groups, 356488 -> 21030 bytes, median 1.976 ms
+Test retries: 5500 -> 550 groups, 356488 -> 21030 bytes, median 2.327 ms
   cl100k_base: 114900 -> 6100 tokens (-94.7%)
   o200k_base: 114900 -> 6100 tokens (-94.7%)
-CI raw: 600 -> 600 groups, 52700 -> 52700 bytes, median 0.782 ms
+CI raw: 600 -> 600 groups, 52700 -> 52700 bytes, median 0.894 ms
   cl100k_base: 23400 -> 23400 tokens (+0.0%)
   o200k_base: 24900 -> 24900 tokens (+0.0%)
-CI normalized: 600 -> 60 groups, 52700 -> 2000 bytes, median 0.781 ms
+CI normalized: 600 -> 60 groups, 52700 -> 2000 bytes, median 0.892 ms
   cl100k_base: 23400 -> 900 tokens (-96.2%)
   o200k_base: 24900 -> 900 tokens (-96.4%)
-All unique: 10000 -> 10000 groups, 288890 -> 288890 bytes, median 3.866 ms
+All unique: 10000 -> 10000 groups, 288890 -> 288890 bytes, median 4.144 ms
   cl100k_base: 89000 -> 89000 tokens (+0.0%)
   o200k_base: 89000 -> 89000 tokens (+0.0%)
+Bounded CI: 1003 -> 2 groups, 121041 -> 76 bytes, median 2.189 ms
+  cl100k_base: 19032 -> 31 tokens (-99.8%)
+  o200k_base: 19032 -> 31 tokens (-99.8%)
