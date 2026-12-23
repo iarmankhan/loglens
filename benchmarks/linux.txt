@@ -1,0 +1,12 @@
+Apache exact: 2000 -> 1461 groups, 171239 -> 124372 bytes, median 1.435 ms
+  cl100k_base: 65360 -> 48847 tokens (-25.3%)
+  o200k_base: 64500 -> 47987 tokens (-25.6%)
+Apache stripped: 2000 -> 886 groups, 171239 -> 52319 bytes, median 1.256 ms
+  cl100k_base: 65360 -> 16981 tokens (-74.0%)
+  o200k_base: 64500 -> 16122 tokens (-75.0%)
+Test retries: 5500 -> 550 groups, 356488 -> 21030 bytes, median 2.148 ms
+  cl100k_base: 114900 -> 6100 tokens (-94.7%)
+  o200k_base: 114900 -> 6100 tokens (-94.7%)
+All unique: 10000 -> 10000 groups, 288890 -> 288890 bytes, median 3.817 ms
+  cl100k_base: 89000 -> 89000 tokens (+0.0%)
+  o200k_base: 89000 -> 89000 tokens (+0.0%)
