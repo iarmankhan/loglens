@@ -37,6 +37,18 @@ def workloads():
             records.append(f"FAIL integration/case-{i}.spec.ts")
     yield "Test retries", "\n".join(records).encode(), [], records
 
+    # Repeated GitHub Actions diagnostics across two hosted runner paths.
+    raw_ci, clean_ci = [], []
+    for i in range(600):
+        runner = ("home", "Users")[i % 2]
+        stamp = f"2026-03-01T22:{i // 60:02}:{i % 60:02}Z"
+        line = f"src/mod-{i % 15}.ts:{i % 4 + 1}: error TS2322"
+        raw_ci.append(f"{stamp} \x1b[31m/{runner}/runner/work/site/site/{line}\x1b[0m")
+        clean_ci.append(line)
+    actions = ("\n".join(raw_ci) + "\n").encode()
+    yield "CI raw", actions, [], raw_ci
+    yield "CI normalized", actions, ["--ci"], clean_ci
+
     unique = [f"PASS src/module-{i}.test.ts" for i in range(10000)]
     yield "All unique", ("\n".join(unique) + "\n").encode(), [], unique
 

@@ -30,6 +30,18 @@ Error: timeout
     at request (worker.ts:99)
 ```
 
+## GitHub Actions
+
+```sh
+./loglens --ci --jsonl < job.log
+```
+
+Inspired by [Logsieve v4](https://github.com/iarmankhan/logsieve/tree/d8e1cae5ebdb39423173e9ce1232fbced42ecca1), `--ci` removes supported timestamps, leading byte order marks, complete ANSI SGR color/style sequences, trailing spaces and tabs, and common GitHub checkout prefixes before grouping. It recognizes `/home/runner/work/NAME/NAME/`, `/Users/runner/work/NAME/NAME/` and `/github/workspace/` at token boundaries.
+
+A diagnostic like `/Users/runner/work/site/site/src/header.ts:14:2` becomes `src/header.ts:14:2`. This can merge messages from different repositories. Use one job per invocation and keep the raw log. The cleaner does not remove every terminal control sequence. Logsieve can select context within a budget. Loglens retains every distinct normalized group and has no output budget.
+
+On [one failed macOS build](https://github.com/iarmankhan/sweep/actions/runs/51299618931/job/158471041120), the raw job log used 7,191 o200k_base tokens. Loglens used 3,132 with `--strip-time` and 2,831 with `--ci`. Both retained the compiler location `directory.c:17:60` and missing symbol `O_NOFOLLOW`. These counts use tiktoken 0.14.0 on the unmodified GitHub job log and text output. This single example does not measure debugging accuracy.
+
 ## Grouping rules
 
 - A record is one line and any following space- or tab-indented lines. A standard Python `Traceback (most recent call last):` also includes its first unindented exception line. Use `--lines` for one event per line, especially if every message is indented.
@@ -45,14 +57,16 @@ Compared with sending the original log as plain text, the [2,000-line Loghub Apa
 
 | Input | Records → groups | cl100k tokens saved | o200k tokens saved | Median time |
 |---|---:|---:|---:|---:|
-| Apache | 2,000 → 1,461 | 25.3% | 25.6% | 1.435 ms |
-| Apache with `--strip-time` | 2,000 → 886 | 74.0% | 75.0% | 1.256 ms |
-| Synthetic test retries | 5,500 → 550 | 94.7% | 94.7% | 2.148 ms |
-| Synthetic unique messages | 10,000 → 10,000 | 0% | 0% | 3.817 ms |
+| Apache | 2,000 → 1,461 | 25.3% | 25.6% | 1.404 ms |
+| Apache with `--strip-time` | 2,000 → 886 | 74.0% | 75.0% | 1.354 ms |
+| Synthetic test retries | 5,500 → 550 | 94.7% | 94.7% | 1.976 ms |
+| Synthetic CI exact | 600 → 600 | 0% | 0% | 0.782 ms |
+| Synthetic CI with `--ci` | 600 → 60 | 96.2% | 96.4% | 0.781 ms |
+| Synthetic unique messages | 10,000 → 10,000 | 0% | 0% | 3.866 ms |
 
 [Raw timings](benchmarks/linux.csv) and [token counts](benchmarks/linux.txt) were measured on Linux x86-64, Intel Core i9-9900K, Blood 0.0.19. Each row includes 31 fresh processes after one warm-up, with piped input and captured output. Tokenization runs outside the timing loop. Counts are for log text alone. They do not measure whether an agent can resolve an error.
 
-The retry workload has 50 distinct stack traces and 500 unique failures. The benchmark checks each group's message, count, first line and order against the original records before timing, then compares every timed output byte for byte. All four workloads run in CI.
+The retry workload has 50 distinct stack traces and 500 unique failures. The benchmark checks each group's message, count, first line and order against the original records before timing, then compares every timed output byte for byte. The synthetic CI workload repeats 60 diagnostics ten times each with different timestamps and checkout roots. Its savings include removed metadata and deduplication. All six workloads run in CI.
 
 ## Reproduce
 
