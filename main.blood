@@ -1,0 +1,172 @@
+namespace loglens
+
+@derive(Copy)
+priv struct Options {
+    jsonl: bool = false,
+    strip_time: bool = false,
+    lines: bool = false,
+}
+
+@derive(std.Json)
+priv struct Entry {
+    message: str,
+    count: u64,
+    first_line: u64,
+}
+
+priv struct Groups {
+    index: Map<str, u64> = Map.new<str, u64>(),
+    entries: Vec<Entry> = [],
+    current: str = "",
+    first: u64 = 0,
+    line: u64 = 0,
+    traceback: bool = false,
+}
+
+priv fn finish(mut groups: Groups) {
+    if groups.first == 0 { return }
+    match groups.index.lookup(groups.current) {
+        .Some(i) => groups.entries[i].count += 1,
+        .None => {
+            groups.index.insert(groups.current.clone(), groups.entries.len())
+            groups.entries.push(Entry { message: groups.current.clone(), count: 1, first_line: groups.first })
+        },
+    }
+    groups.first = 0
+    groups.current = ""
+    groups.traceback = false
+}
+
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn shape(line: str, pattern: str) -> bool {
+    if line.len() < pattern.len() { return false }
+    for i in 0..pattern.len() {
+        let c = line.byte(i)
+        match pattern.byte(i) {
+            '#' => { if !digit(c) { return false } },
+            'a' => { if c < 'a' || c > 'z' { return false } },
+            'A' => { if c < 'A' || c > 'Z' { return false } },
+            other => { if c != other { return false } },
+        }
+    }
+    true
+}
+
+priv fn time_end(line: str) -> u64 {
+    if shape(line, "[Aaa Aaa ## ##:##:## ####] ") { return 27 }
+    if !shape(line, "####-##-##T##:##:##") { return 0 }
+    let pos: u64 = 19
+    if line[pos..].starts_with(".") {
+        pos += 1
+        let start = pos
+        while pos < line.len() && digit(line.byte(pos)) { pos += 1 }
+        if pos == start { return 0 }
+    }
+    if line[pos..].starts_with("Z ") { return pos + 2 }
+    0
+}
+
+priv fn add(line: str, opt: Options, mut groups: Groups) {
+    groups.line += 1
+    let start = if opt.strip_time { time_end(line) } else { 0u64 }
+    let text = line[start..]
+    let indented = text.starts_with(" ") || text.starts_with("\t")
+    if !opt.lines && groups.first > 0 && (indented || groups.traceback) {
+        groups.current.push("\n")
+        groups.current.push(text)
+        if !indented { groups.traceback = false }
+    } else {
+        finish(mut groups)
+        groups.first = groups.line
+        groups.current = text.clone()
+        groups.traceback = text == "Traceback (most recent call last):"
+    }
+}
+
+priv fn read(opt: Options, mut groups: Groups) needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    let partial = std.bytes.Bytes.new()
+    loop {
+        buf.clear()
+        if std.sys.Stdio.read_in(mut buf)? == 0 { break }
+        let data = buf.view_of()
+        let start: u64 = 0
+        while start < data.len() {
+            let end = std.bytes.find_byte(data, start, data.len(), 10)
+            partial.push_bytes(data[start..end])
+            if end == data.len() { break }
+            let line = partial.to_str()?
+            if line.ends_with("\r") {
+                add(line[0..line.len()-1].clone(), opt, mut groups)
+            } else {
+                add(line, opt, mut groups)
+            }
+            partial.clear()
+            start = end + 1
+        }
+    }
+    if !partial.is_empty() { add(partial.to_str()?, opt, mut groups) }
+    finish(mut groups)
+}
+
+priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let opt = Options {}
+    for arg in std.os.args() {
+        match arg {
+            "--lines" => opt.lines = true,
+            "--strip-time" => opt.strip_time = true,
+            "--jsonl" => opt.jsonl = true,
+            "--help" => {
+                std.sys.Stdio.write_out("Usage: loglens [--strip-time] [--lines] [--jsonl] < log\n  --strip-time   remove leading UTC ISO or Apache timestamps\n  --lines        group individual lines instead of multiline records\n  --jsonl        emit message, count and first_line as JSON Lines\n")?
+                return 0
+            },
+            _ => {
+                std.sys.Stdio.eprintln("loglens: unknown option, try --help")
+                return 2
+            },
+        }
+    }
+    let groups = Groups {}
+    read(opt, mut groups)?
+    let out = std.bytes.Bytes.new()
+    for entry in groups.entries {
+        if opt.jsonl {
+            out.push_str(std.json.encode(entry))
+        } else {
+            if entry.count > 1 {
+                out.push_u64(entry.count)
+                out.push_str("x ")
+            }
+            out.push_str(entry.message)
+        }
+        out.push_byte(10)
+        if out.len() >= 65536 {
+            std.sys.Stdio.write_out(out)?
+            out.clear()
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { run()? } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("loglens: I/O error")
+                1
+            },
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("loglens: input must be UTF-8")
+                1
+            },
+        }
+    }
+}
+
+test "partial timestamp prefixes are kept" {
+    assert time_end("2026-03-01T22:32:45.012Z failure") == 25
+    assert time_end("2026-03-01T22:32:45.Z failure") == 0
+    assert time_end("2026-03-01T22:32:45+02:00 failure") == 0
+}
