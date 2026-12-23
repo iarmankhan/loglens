@@ -9,21 +9,21 @@ loglens --strip-time --jsonl < server.log
 
 ## Install
 
-With Homebrew on Linux, run
+With Homebrew on Apple silicon (macOS 15+) or Linux, run
 
 ```sh
 brew install iarmankhan/tap/loglens
 ```
 
-[Download v0.1.0](https://github.com/iarmankhan/loglens/releases/tag/v0.1.0) for Linux x86-64 or arm64 (built on Ubuntu 24.04 with glibc). The Apple silicon binary is pending native verification. For now, build from source on macOS.
+[Download v0.1.0](https://github.com/iarmankhan/loglens/releases/tag/v0.1.0) for Apple silicon (macOS 15+) or Linux x86-64 or arm64 (built on Ubuntu 24.04 with glibc).
 
-With the GitHub CLI installed, use the commands below for Linux x86-64. Substitute `linux-arm64` on arm64.
+With the GitHub CLI installed, use the commands below for Linux x86-64. Substitute `linux-arm64` on Linux ARM64 or `macos-arm64` on Apple silicon.
 
 ```sh
 target=linux-x86_64
 name="loglens-0.1.0-$target"
 gh release download v0.1.0 -R iarmankhan/loglens -p "$name.tar.gz" -p SHA256SUMS
-grep -F "  $name.tar.gz" SHA256SUMS | sha256sum -c - &&
+grep -F "  $name.tar.gz" SHA256SUMS | shasum -a 256 -c - &&
   tar -xzf "$name.tar.gz" &&
   mkdir -p "$HOME/.local/bin" &&
   install -m 755 "$name/loglens" "$HOME/.local/bin/loglens"
